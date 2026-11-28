@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from . import models as m
 from .events import hub
 from .security import clean_text, hashtags
+from .storage import media_url
 
 
 def user_public(db: Session, user: m.User, viewer_id: int | None = None) -> dict[str, Any]:
@@ -27,8 +28,8 @@ def user_public(db: Session, user: m.User, viewer_id: int | None = None) -> dict
         "username": user.username,
         "display_name": user.display_name,
         "bio": user.bio,
-        "avatar_url": user.avatar_url,
-        "cover_url": user.cover_url,
+        "avatar_url": media_url(user.avatar_url),
+        "cover_url": media_url(user.cover_url),
         "is_private": user.is_private,
         "verified": user.email_verified,
         "followers_count": followers,
@@ -45,7 +46,7 @@ def user_mini(user: m.User) -> dict[str, Any]:
         "id": user.id,
         "username": user.username,
         "display_name": user.display_name,
-        "avatar_url": user.avatar_url,
+        "avatar_url": media_url(user.avatar_url),
         "verified": user.email_verified,
     }
 
@@ -57,7 +58,7 @@ def media_json(db: Session, media_id: int | None) -> dict[str, Any] | None:
     if not media:
         return None
     return {
-        "id": media.id, "kind": media.kind, "url": media.url, "mime_type": media.mime_type,
+        "id": media.id, "kind": media.kind, "url": media_url(media.path), "mime_type": media.mime_type,
         "width": media.width, "height": media.height, "duration": media.duration,
         "original_name": media.original_name, "size": media.size,
     }

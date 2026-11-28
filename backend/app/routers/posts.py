@@ -15,7 +15,7 @@ from ..services import (
     blocked, comment_json, notify, paginate, post_json, require_visible_post,
     sync_hashtags, unsync_hashtags,
 )
-from ..storage import process_upload
+from ..storage import process_upload, media_url
 
 router = APIRouter(prefix="/posts", tags=["posts"])
 
@@ -54,7 +54,7 @@ async def upload_post_media(files: list[UploadFile] = File(...), user=Depends(cu
         media = m.Media(owner_id=user.id, **stored.__dict__)
         db.add(media)
         db.flush()
-        result.append({"id": media.id, "kind": media.kind, "url": media.url, "mime_type": media.mime_type})
+        result.append({"id": media.id, "kind": media.kind, "url": media_url(media.path), "mime_type": media.mime_type})
     db.commit()
     return {"items": result}
 

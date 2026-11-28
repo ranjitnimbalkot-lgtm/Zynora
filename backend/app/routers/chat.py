@@ -180,7 +180,7 @@ async def send_message(conversation_id: int, payload: MessageIn, user=Depends(cu
 async def upload_chat_file(conversation_id: int, file: UploadFile = File(...), user=Depends(current_user), db: Session = Depends(get_db)):
     """Chat attachments are restricted to images, PDFs and plain text, max 20 MB."""
     _member(db, conversation_id, user.id)
-    from ..storage import process_upload
+    from ..storage import process_upload, media_url
 
     if file.size and file.size > 20 * 1024 * 1024:
         raise HTTPException(413, "Chat files are limited to 20 MB")
@@ -192,7 +192,7 @@ async def upload_chat_file(conversation_id: int, file: UploadFile = File(...), u
     db.add(media)
     db.commit()
     db.refresh(media)
-    return {"id": media.id, "url": media.url, "kind": media.kind, "mime_type": media.mime_type}
+    return {"id": media.id, "url": media_url(media.path), "kind": media.kind, "mime_type": media.mime_type}
 
 
 @router.post("/conversations/{conversation_id}/read")

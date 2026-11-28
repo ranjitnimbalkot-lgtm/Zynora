@@ -8,9 +8,10 @@ from sqlalchemy.orm import Session
 from .. import models as m
 from ..db import get_db
 from ..deps import current_user
+from ..config import settings
 from ..security import clean_text
 from ..services import can_view, notify, paginate, post_json, user_public
-from ..storage import process_upload, remove_media
+from ..storage import process_upload, remove_media, media_url
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -20,18 +21,18 @@ async def upload_avatar(file: UploadFile = File(...), user=Depends(current_user)
     stored = await process_upload(file, {"image"})
     media = m.Media(owner_id=user.id, **stored.__dict__)
     db.add(media)
-    user.avatar_url = stored.url
+    user.avatar_url = stored.path if settings.storage_backend == 's3' else stored.url
     db.commit()
-    return {"avatar_url": stored.url}
+    return {"avatar_url": media_url(user.avatar_url)}
 
 
 @router.post("/me/cover")
 async def upload_cover(file: UploadFile = File(...), user=Depends(current_user), db: Session = Depends(get_db)):
     stored = await process_upload(file, {"image"})
     db.add(m.Media(owner_id=user.id, **stored.__dict__))
-    user.cover_url = stored.url
+    user.cover_url = stored.path if settings.storage_backend == 's3' else stored.url
     db.commit()
-    return {"cover_url": stored.url}
+    return {"cover_url": media_url(user.cover_url)}
 
 
 @router.get("/suggested")

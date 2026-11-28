@@ -155,8 +155,9 @@ from .routers import (  # noqa: E402
 for module in (auth, users, posts, stories, videos, chat, notifications, search, communities, reports, admin):
     app.include_router(module.router, prefix=settings.api_prefix)
 
-Path(settings.storage_dir).mkdir(parents=True, exist_ok=True)
-app.mount(settings.storage_public_base, StaticFiles(directory=settings.storage_dir), name="media")
+if settings.storage_backend == "local":
+    Path(settings.storage_dir).mkdir(parents=True, exist_ok=True)
+    app.mount(settings.storage_public_base, StaticFiles(directory=settings.storage_dir), name="media")
 
 # When a built web app is present, serve it from the same origin (PWA + Capacitor).
 DIST = ROOT / "frontend" / "dist"

@@ -15,6 +15,7 @@ from ..events import hub
 from ..schemas import CommunityIn, RoleIn
 from ..security import clean_text
 from ..services import notify, paginate, post_json, user_public
+from ..storage import media_url
 
 router = APIRouter(prefix="/communities", tags=["communities"])
 
@@ -24,7 +25,7 @@ def community_json(db: Session, c: m.Community, viewer_id: int) -> dict:
     creator = db.get(m.User, c.creator_id)
     return {
         "id": c.id, "slug": c.slug, "name": c.name, "description": c.description,
-        "rules": c.rules, "avatar_url": c.avatar_url, "cover_url": c.cover_url,
+        "rules": c.rules, "avatar_url": media_url(c.avatar_url), "cover_url": media_url(c.cover_url),
         "is_private": c.is_private, "member_count": c.member_count,
         "joined": member is not None,
         "role": member.role if member else None,

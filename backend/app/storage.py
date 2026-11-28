@@ -53,6 +53,57 @@ def sniff_kind(mime: str) -> str:
     raise HTTPException(415, "Unsupported file type")
 
 
+def s3_client():
+    """Create an S3-compatible client using Signature Version 4."""
+    if not all([settings.s3_endpoint, settings.s3_bucket,
+                settings.s3_access_key, settings.s3_secret_key]):
+        raise HTTPException(503, "Object storage is not configured")
+    try:
+        import boto3
+        from botocore.config import Config
+    except ImportError as exc:
+        raise HTTPException(503, "S3 storage requires boto3") from exc
+
+    return boto3.client(
+        "s3",
+        endpoint_url=settings.s3_endpoint,
+        aws_access_key_id=settings.s3_access_key,
+        aws_secret_access_key=settings.s3_secret_key,
+        region_name=settings.s3_region,
+        config=Config(signature_version="s3v4"),
+    )
+
+
+def media_url(key: str | None) -> str | None:
+    """Resolve a stored object key to a temporary private URL."""
+    if not key:
+        return None
+
+    if settings.storage_backend != "s3":
+        if key.startswith(("/", "http://", "https://")):
+            return key
+        return f"{settings.storage_public_base.rstrip('/')}/{key}"
+
+    prefix = f"{settings.s3_endpoint.rstrip('/')}/{settings.s3_bucket}/"
+    if key.startswith(prefix):
+        key = key[len(prefix):]
+    elif key.startswith("http://") or key.startswith("https://"):
+        raise HTTPException(400, "Unrecognized object storage URL")
+
+    key = key.lstrip("/")
+    if not key or ".." in Path(key).parts:
+        raise HTTPException(400, "Invalid media path")
+
+    try:
+        return s3_client().generate_presigned_url(
+            "get_object",
+            Params={"Bucket": settings.s3_bucket, "Key": key},
+            ExpiresIn=21600,
+        )
+    except Exception as exc:
+        raise HTTPException(503, "Could not generate private media URL") from exc
+
+
 async def process_upload(upload: UploadFile, allowed_kinds: set[str] | None = None) -> StoredMedia:
     """Read, validate and store one upload. Rejects oversized/forged media."""
     mime = (upload.content_type or "").split(";")[0].strip().lower()
@@ -69,7 +120,6 @@ async def process_upload(upload: UploadFile, allowed_kinds: set[str] | None = No
         raise HTTPException(400, "Empty file")
 
     width = height = None
-    # Verify declared image type against actual bytes; reject disguised executables.
     if kind == "image":
         try:
             with Image.open(__import__("io").BytesIO(data)) as img:
@@ -87,18 +137,15 @@ async def process_upload(upload: UploadFile, allowed_kinds: set[str] | None = No
     key = f"{kind}s/{stamp}/{secrets.token_hex(16)}{ext}"
 
     if settings.storage_backend == "s3":
-        if not all([settings.s3_endpoint, settings.s3_bucket, settings.s3_access_key, settings.s3_secret_key]):
-            raise HTTPException(503, "Object storage is not configured")
         try:
-            import boto3  # optional dependency, only needed for S3 deployments
-        except ImportError as exc:
-            raise HTTPException(503, "S3 storage requires the boto3 package") from exc
-        client = boto3.client(
-            "s3", endpoint_url=settings.s3_endpoint, aws_access_key_id=settings.s3_access_key,
-            aws_secret_access_key=settings.s3_secret_key, region_name=settings.s3_region,
-        )
-        client.put_object(Bucket=settings.s3_bucket, Key=key, Body=data, ContentType=mime)
-        url = f"{settings.s3_endpoint.rstrip('/')}/{settings.s3_bucket}/{key}"
+            s3_client().put_object(
+                Bucket=settings.s3_bucket, Key=key, Body=data, ContentType=mime
+            )
+            url = key
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(503, "Object storage upload failed") from exc
     else:
         target = Path(settings.storage_dir) / key
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -120,13 +167,10 @@ def local_path(key: str) -> Path:
 def remove_media(path: str) -> None:
     if settings.storage_backend == "local":
         local_path(path).unlink(missing_ok=True)
-    elif settings.s3_endpoint:
+    elif settings.storage_backend == "s3":
         try:
-            import boto3
-
-            boto3.client(
-                "s3", endpoint_url=settings.s3_endpoint, aws_access_key_id=settings.s3_access_key,
-                aws_secret_access_key=settings.s3_secret_key, region_name=settings.s3_region,
-            ).delete_object(Bucket=settings.s3_bucket, Key=path)
-        except ImportError:
-            pass
+            s3_client().delete_object(Bucket=settings.s3_bucket, Key=path)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(503, "Object storage delete failed") from exc

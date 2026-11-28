@@ -9,6 +9,7 @@ from .. import models as m
 from ..db import get_db
 from ..deps import current_user
 from ..services import post_json, user_public, video_json
+from ..storage import media_url
 
 router = APIRouter(prefix="/search", tags=["search"])
 
@@ -63,7 +64,7 @@ def search(q: str = Query(min_length=1, max_length=100),
         ).order_by(m.Community.member_count.desc()).limit(min(limit, 50))).scalars().all()
         result["communities"] = [{
             "id": c.id, "slug": c.slug, "name": c.name, "description": c.description,
-            "avatar_url": c.avatar_url, "member_count": c.member_count, "is_private": c.is_private,
+            "avatar_url": media_url(c.avatar_url), "member_count": c.member_count, "is_private": c.is_private,
         } for c in communities]
 
     if type == "videos":
@@ -99,7 +100,7 @@ def explore(user=Depends(current_user), db: Session = Depends(get_db)):
         "popular_posts": [post_json(db, p, user.id) for p in popular],
         "trending_hashtags": [{"tag": t.tag, "count": t.count} for t in tags],
         "communities": [{"id": c.id, "slug": c.slug, "name": c.name, "description": c.description,
-                         "avatar_url": c.avatar_url, "member_count": c.member_count} for c in communities],
+                         "avatar_url": media_url(c.avatar_url), "member_count": c.member_count} for c in communities],
         "creators": [user_public(db, c, user.id) for c in creators],
     }
 
